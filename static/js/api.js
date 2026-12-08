@@ -26,9 +26,10 @@ async function apiTap(count) {
   return res.json();
 }
 
-async function apiHeroTick() {
+async function apiHeroTick(keepalive = false) {
   const res = await fetch(`${API_URL}/api/hero-tick`, {
     method: "POST",
+    keepalive,
     headers: { Authorization: `Bearer ${window.state.token}` },
   });
   return res.json();

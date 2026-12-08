@@ -58,16 +58,53 @@ async function flushTaps() {
   }
 }
 
+let lastHeroUiAt = 0;
+
+function noteHeroUi() {
+  lastHeroUiAt = Date.now();
+}
+
+function catchUpHeroUi() {
+  if (window.state.heroPower <= 0 || !lastHeroUiAt) return;
+  const elapsed = Math.floor((Date.now() - lastHeroUiAt) / 1000);
+  if (elapsed <= 0) return;
+  lastHeroUiAt += elapsed * 1000;
+  window.state.score += elapsed * window.state.heroPower;
+  const el = document.getElementById("score");
+  if (el) el.textContent = window.state.score;
+}
+
 function startHeroTick() {
   if (window.state.heroTickTimer) return;
-  window.state.heroTickTimer = setInterval(async () => {
-    if (window.state.heroPower <= 0) return;
-    window.state.score += window.state.heroPower;
-    document.getElementById("score").textContent = window.state.score;
-    try {
-      await apiHeroTick();
-    } catch (e) {}
+  if (!lastHeroUiAt) noteHeroUi();
+  window.state.heroTickTimer = setInterval(() => {
+    if (document.visibilityState === "hidden") return;
+    catchUpHeroUi();
   }, 1000);
+}
+
+async function syncHero(keepalive = false) {
+  if (!window.state.token || window.state.heroPower <= 0) return;
+  if (!keepalive) await flushTaps();
+  try {
+    const data = await apiHeroTick(keepalive);
+    if (keepalive || !data || data.score === undefined) return;
+    window.state.score = data.score + (window.state.pendingTaps || 0);
+    const el = document.getElementById("score");
+    if (el) el.textContent = window.state.score;
+    noteHeroUi();
+  } catch (e) {}
+}
+
+function onHeroWake() {
+  catchUpHeroUi();
+  syncHero(false);
+}
+
+function onHeroSleep() {
+  flushTaps();
+  stopThrottle();
+  syncHero(true);
 }
 
 function regenFood() {
@@ -158,12 +195,14 @@ async function loadState() {
   window.state.maxFood = data.max_food;
   window.state.gems = data.gems;
   window.state.heroPower = data.hero_power || 0;
+  window.state.tapSize = data.tap_size || 1;
   foodRegen = data.food_regen || 2;
 
   document.getElementById("score").textContent = window.state.score;
   updateFoodUI();
   updateGemsUI();
   updateSpeedUI();
+  noteHeroUi();
 
   if (window.state.heroPower > 0) startHeroTick();
 }
@@ -226,13 +265,14 @@ async function init() {
   const coinEl = document.getElementById("coin");
   coinEl.addEventListener("click", (e) => {
     if (!canTap(e.clientX, e.clientY)) return;
-    if (window.state.food < 1) return;
-    window.state.food -= 1;
-    window.state.score += 1;
+    const tapSize = window.state.tapSize || 1;
+    if (window.state.food < tapSize) return;
+    window.state.food -= tapSize;
+    window.state.score += tapSize;
     document.getElementById("score").textContent = window.state.score;
-    window.state.pendingTaps += 1;
+    window.state.pendingTaps += tapSize;
     updateFoodUI();
-    spawnFloat(e.clientX, e.clientY);
+    spawnFloat(e.clientX, e.clientY, tapSize);
     if (navigator.vibrate) navigator.vibrate(8);
     startThrottle();
     scheduleDebounce();
@@ -262,16 +302,15 @@ async function init() {
   });
 
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") {
-      flushTaps();
-      stopThrottle();
-    }
+    if (document.visibilityState === "hidden") onHeroSleep();
+    else onHeroWake();
   });
-
-  window.addEventListener("pagehide", () => {
-    flushTaps();
-    stopThrottle();
-  });
+  window.addEventListener("pagehide", onHeroSleep);
+  window.addEventListener("pageshow", onHeroWake);
+  if (tg.onEvent) {
+    tg.onEvent("deactivated", onHeroSleep);
+    tg.onEvent("activated", onHeroWake);
+  }
 
   setInterval(regenFood, FOOD_REGEN_INTERVAL);
 

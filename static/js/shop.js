@@ -5,9 +5,35 @@ const VILLAINS = [
   { id: "villain_4", name: "شیطان 4", nameEn: "Devil 4", price: 5000, image: "assets/characters/villain_4.jpeg" },
 ];
 
+const DRAIN_TAP_SIZES = [1, 2, 3, 4, 6, 8];
+const DRAIN_PRICES = [2000, 4000, 8000, 16000, 32000];
+const SHOP_UPGRADES = ["food_capacity", "production", "drain"];
+
+function drainUpgrade(level) {
+  const lv = level || 0;
+  const isMax = lv >= 5;
+  return {
+    id: "drain",
+    level: lv,
+    price: isMax ? 0 : DRAIN_PRICES[lv],
+    current: DRAIN_TAP_SIZES[lv],
+    next: DRAIN_TAP_SIZES[Math.min(lv + 1, 5)],
+    max_level: 5,
+  };
+}
+
+function upgradesForShop(serverUpgrades) {
+  const byId = {};
+  (serverUpgrades || []).forEach((up) => {
+    if (up && up.id) byId[up.id] = up;
+  });
+  if (!byId.drain) byId.drain = drainUpgrade(0);
+  return SHOP_UPGRADES.map((id) => byId[id]).filter(Boolean);
+}
+
 async function loadShop() {
   const data = await apiShop();
-  renderUpgrades(data.upgrades);
+  renderUpgrades(upgradesForShop(data.upgrades));
   renderHeroes(data.heroes);
   renderVillains(data.villains);
   window.state.gems = data.gems;
@@ -43,6 +69,9 @@ async function buy(type, id) {
   }
   if (data.food_regen !== undefined) {
     foodRegen = data.food_regen;
+  }
+  if (data.tap_size !== undefined) {
+    window.state.tapSize = data.tap_size;
   }
 
   updateSpeedUI();
