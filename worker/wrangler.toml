@@ -1,6 +1,8 @@
 name = "islamictap-api"
 main = "src/index.js"
 compatibility_date = "2026-10-17"
+workers_dev = true
+account_id = "55af36df2a92b48cfeefd6874b3e1b55"
 
 [[d1_databases]]
 binding = "DB"
